@@ -240,7 +240,25 @@ async function handleSubmitWork(body) {
     return { error: 'Грешка при четене на submission: ' + describeApiError_(e) };
   }
   if (!submission) return { error: 'Няма submission запис за ' + studentEmail + ' (' + enrollNote + ').' };
-  if (!['NEW', 'CREATED', 'RECLAIMED_BY_STUDENT'].includes(submission.state)) {
+  // "Довършва" вместо да отказва (2026-12-03, по изрично искане на
+  // потребителя - реален случай: по-ранен опит вече беше предал работата на
+  // ученика ("TURNED_IN"), повторен опит просто гърмеше с "пропуснато",
+  // вместо да довърши прикачването на файла). TURNED_IN може безопасно да
+  // се "reclaim"-не (връща писателски Drive права на ученика - СЪЩОТО
+  // действие като бутона "Отмени предаването" в Classroom UI) и после да
+  // се предаде наново с новия файл - идемпотентно, безопасно за повторни
+  // опити. RETURNED (вече ОЦЕНЕНО от учител) НЕ се пипа автоматично -
+  // reclaim там би заличил оценката мълчаливо, без изрично поискано от
+  // учителя - продължава да отказва ясно, както досега.
+  if (submission.state === 'TURNED_IN') {
+    try {
+      await classroom.courses.courseWork.studentSubmissions.reclaim({ courseId, courseWorkId, id: submission.id });
+      console.log(tag, 'submission беше TURNED_IN - reclaim-нато за ново прикачване.');
+    } catch (e) {
+      console.error(tag, 'ГРЕШКА при reclaim:', describeApiError_(e));
+      return { error: 'submission е TURNED_IN, но reclaim гръмна: ' + describeApiError_(e) };
+    }
+  } else if (!['NEW', 'CREATED', 'RECLAIMED_BY_STUDENT'].includes(submission.state)) {
     return { error: 'submission вече е в статус "' + submission.state + '" - пропуснато.' };
   }
 
